@@ -2008,16 +2008,6 @@ fn print_severity_count(label: &str, counts: BugCounts, color: Color, mode: Summ
     }
 }
 
-fn severity_emoji(sev: &str) -> &'static str {
-    match sev.to_lowercase().as_str() {
-        "critical" => "🚨",
-        "high" => "🔴",
-        "medium" => "🟡",
-        "low" => "🟢",
-        _ => "⚪",
-    }
-}
-
 /// Print a findings summary line with severity counts if any findings exist.
 /// Returns true if findings were printed.
 fn print_findings_summary(
@@ -2072,8 +2062,9 @@ fn print_findings_summary(
         let file = f.get("file").and_then(|s| s.as_str()).unwrap_or("");
         let line = f.get("line").and_then(|l| l.as_i64()).unwrap_or(0);
         let desc = f
-            .get("problem_description")
+            .get("problem")
             .and_then(|s| s.as_str())
+            .or_else(|| f.get("problem_description").and_then(|s| s.as_str()))
             .unwrap_or("");
         let fix = f
             .get("recommended_fix")
@@ -2093,7 +2084,7 @@ fn print_findings_summary(
             "".to_string()
         };
 
-        print_colored(color, &format!("  {}{} ", location, severity_emoji(sev)));
+        print_colored(color, &format!("  {}", location));
         println!("{}", desc);
         if !fix.is_empty() {
             println!("    Fix: {}", fix);
