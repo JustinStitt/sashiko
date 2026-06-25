@@ -247,6 +247,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 skip_filters: None,
                                 only_filters: None,
                                 output_style: None,
+                                skip_stages: None,
                             })
                             .await
                         {
@@ -311,6 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 skip_filters: None,
                                 only_filters: None,
                                 output_style: None,
+                                skip_stages: None,
                             })
                             .await
                         {
@@ -324,6 +326,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         skip_subjects,
                         only_subjects,
                         output_style,
+                        skip_stages,
                     } => {
                         let messages = sashiko::ingestor::split_mbox(raw.as_bytes());
                         let count = messages.len();
@@ -346,6 +349,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let skip_subjects_clone = skip_subjects.clone();
                             let only_subjects_clone = only_subjects.clone();
                             let output_style_clone = output_style;
+                            let skip_stages_clone = skip_stages.clone();
 
                             // Offload parsing
                             let parse_result = tokio::task::spawn_blocking(move || {
@@ -373,6 +377,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             skip_filters: skip_subjects_clone,
                                             only_filters: only_subjects_clone,
                                             output_style: output_style_clone,
+                                            skip_stages: skip_stages_clone,
                                         })
                                         .await
                                     {
@@ -428,6 +433,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         skip_filters: None,
                                         only_filters: None,
                                         output_style: None,
+                                        skip_stages: None,
                                     })
                                     .await
                                 {
@@ -623,6 +629,7 @@ async fn process_parsed_article(
         skip_filters,
         only_filters,
         output_style,
+        skip_stages,
     } = article;
 
     // Handle ingestion failure
@@ -927,6 +934,7 @@ async fn process_parsed_article(
                 skip_filters.as_ref(),
                 only_filters.as_ref(),
                 output_style,
+                skip_stages.as_ref(),
             )
             .await
         {

@@ -44,6 +44,7 @@ pub enum Event {
         skip_subjects: Option<Vec<String>>,
         only_subjects: Option<Vec<String>>,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<Vec<u8>>,
     },
     IngestionFailed {
         article_id: String,
@@ -62,4 +63,5 @@ pub struct ParsedArticle {
     pub skip_filters: Option<Vec<String>>,
     pub only_filters: Option<Vec<String>>,
     pub output_style: Option<crate::OutputStyle>,
+    pub skip_stages: Option<Vec<u8>>,
 }

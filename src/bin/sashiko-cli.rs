@@ -101,6 +101,10 @@ enum Commands {
         /// Output style for the review report (lkml, md)
         #[arg(long, value_enum)]
         output_style: Option<sashiko::OutputStyle>,
+
+        /// Skip these stages during review (comma-separated, e.g. 4,5)
+        #[arg(long, value_delimiter = ',')]
+        skip_stages: Option<Vec<u8>>,
     },
     /// Show server status and statistics
     Status,
@@ -210,7 +214,13 @@ enum Commands {
         /// Output style for the review report (lkml, md)
         #[arg(long, value_enum)]
         output_style: Option<sashiko::OutputStyle>,
+
+        /// Skip these stages during review (comma-separated, e.g. 4,5)
+        #[arg(long, value_delimiter = ',')]
+        skip_stages: Option<Vec<u8>>,
     },
+    /// List all available review stages and their descriptions
+    ListStages,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
@@ -296,6 +306,7 @@ async fn run_command(
             skip_subject,
             only_subject,
             output_style,
+            skip_stages,
         } => {
             handle_submit(
                 client,
@@ -307,11 +318,16 @@ async fn run_command(
                 skip_subject,
                 only_subject,
                 output_style,
+                skip_stages,
                 format,
             )
             .await
         }
         Commands::Status => handle_status(client, base_url, format).await,
+        Commands::ListStages => {
+            handle_list_stages(format);
+            Ok(())
+        }
         Commands::List {
             filter,
             page,
@@ -350,6 +366,7 @@ async fn run_command(
             verbose,
             relaxed_inline_format,
             output_style,
+            skip_stages,
         } => {
             handle_local(
                 client,
@@ -364,6 +381,7 @@ async fn run_command(
                 verbose,
                 relaxed_inline_format,
                 output_style,
+                skip_stages,
                 format,
             )
             .await
@@ -382,6 +400,7 @@ async fn handle_submit(
     skip_subjects: Option<Vec<String>>,
     only_subjects: Option<Vec<String>>,
     output_style: Option<sashiko::OutputStyle>,
+    skip_stages: Option<Vec<u8>>,
     format: OutputFormat,
 ) -> Result<()> {
     let url = format!("{}/api/submit", base_url);
@@ -445,6 +464,7 @@ async fn handle_submit(
                 skip_subjects: skip_subjects.clone(),
                 only_subjects: only_subjects.clone(),
                 output_style,
+                skip_stages: skip_stages.clone(),
             }
         }
         SubmitType::Remote => {
@@ -456,6 +476,7 @@ async fn handle_submit(
                 skip_subjects: skip_subjects.clone(),
                 only_subjects: only_subjects.clone(),
                 output_style,
+                skip_stages: skip_stages.clone(),
             }
         }
         SubmitType::Range => {
@@ -467,11 +488,13 @@ async fn handle_submit(
                 skip_subjects: skip_subjects.clone(),
                 only_subjects: only_subjects.clone(),
                 output_style,
+                skip_stages: skip_stages.clone(),
             }
         }
         SubmitType::Thread => SubmitRequest::Thread {
             msgid: target,
             output_style,
+            skip_stages,
         },
     };
 
@@ -1462,6 +1485,7 @@ async fn handle_local(
     verbose: bool,
     relaxed_inline_format: bool,
     output_style: Option<sashiko::OutputStyle>,
+    skip_stages: Option<Vec<u8>>,
     format: OutputFormat,
 ) -> Result<()> {
     // Determine repository path
@@ -1498,6 +1522,7 @@ async fn handle_local(
                     skip_subjects: None,
                     only_subjects: None,
                     output_style,
+                    skip_stages: skip_stages.clone(),
                 },
                 _ => SubmitRequest::Remote {
                     sha: input.clone(),
@@ -1505,6 +1530,7 @@ async fn handle_local(
                     skip_subjects: None,
                     only_subjects: None,
                     output_style,
+                    skip_stages: skip_stages.clone(),
                 },
             };
 
@@ -1602,6 +1628,16 @@ async fn handle_local(
         if let Some(style) = output_style {
             args.push("--output-style".to_string());
             args.push(style.to_string());
+        }
+        if let Some(stages) = &skip_stages {
+            args.push("--skip-stages".to_string());
+            args.push(
+                stages
+                    .iter()
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
         }
 
         eprint_phase(2, 4, "Starting review subprocess...");
@@ -2075,6 +2111,30 @@ fn format_timestamp(ts: i64) -> String {
             local_dt.format("%Y-%m-%d %H:%M:%S").to_string()
         }
         _ => ts.to_string(),
+    }
+}
+
+fn handle_list_stages(format: OutputFormat) {
+    match format {
+        OutputFormat::Json => {
+            let json = serde_json::to_string_pretty(&sashiko::STAGES).unwrap();
+            println!("{}", json);
+        }
+        OutputFormat::Text => {
+            println!("{:<6} {:<40} {:<15} Description", "Stage", "Name", "Type");
+            println!("{}", "-".repeat(120));
+            for stage in sashiko::STAGES {
+                let type_str = if stage.is_analysis {
+                    "Analysis"
+                } else {
+                    "Consolidation"
+                };
+                println!(
+                    "{:<6} {:<40} {:<15} {}",
+                    stage.number, stage.name, type_str, stage.description
+                );
+            }
+        }
     }
 }
 

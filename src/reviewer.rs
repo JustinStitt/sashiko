@@ -578,6 +578,7 @@ impl Reviewer {
             // Try concurrent processing using extra available permits in the semaphore
             if total_valid > 1 {
                 let worktree_path = worktree.path.clone();
+                let skip_stages_clone = patchset.skip_stages.clone();
                 while let Ok(permit) = ctx.semaphore.clone().try_acquire_owned() {
                     let queue = valid_jobs_queue.clone();
                     let ctx_clone = ctx.clone();
@@ -587,6 +588,7 @@ impl Reviewer {
                     let baseline_id_clone = baseline_id;
                     let embargo_until_clone = patchset.embargo_until;
                     let worktree_path_clone = worktree_path.clone();
+                    let skip_stages_thread = skip_stages_clone.clone();
 
                     let handle = tokio::spawn(async move {
                         let mut failed = 0;
@@ -610,6 +612,7 @@ impl Reviewer {
                                     &job.diff,
                                     embargo_until_clone,
                                     output_style,
+                                    skip_stages_thread.as_deref(),
                                 )
                                 .await
                                 {
@@ -658,6 +661,7 @@ impl Reviewer {
                         &job.diff,
                         patchset.embargo_until,
                         output_style,
+                        patchset.skip_stages.as_deref(),
                     )
                     .await
                     {
@@ -1025,6 +1029,7 @@ impl Reviewer {
         diff: &str,
         embargo_until: Option<i64>,
         output_style: Option<OutputStyle>,
+        skip_stages: Option<&str>,
     ) -> Result<PatchResult> {
         info!(
             "Reviewing patch {}/{} (ID: {})",
@@ -1155,6 +1160,7 @@ impl Reviewer {
                 ctx.provider.clone(),
                 ctx.llm_semaphore.clone(),
                 output_style,
+                skip_stages,
             )
             .await;
 
@@ -1497,6 +1503,7 @@ async fn run_review_tool(
     provider: Arc<dyn AiProvider>,
     llm_semaphore: Arc<Semaphore>,
     output_style: Option<OutputStyle>,
+    skip_stages: Option<&str>,
 ) -> Result<serde_json::Value> {
     let mut cmd = if let Some(ref override_bin) = settings.review.review_tool_override {
         Command::new(override_bin)
@@ -1536,6 +1543,10 @@ async fn run_review_tool(
 
     let style = output_style.unwrap_or(settings.review.output_style);
     cmd.arg("--output-style").arg(style.to_string());
+
+    if let Some(stages) = skip_stages {
+        cmd.arg("--skip-stages").arg(stages);
+    }
 
     cmd.env_clear();
 
@@ -2529,7 +2540,7 @@ mod tests {
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None, None,
+                None, false, None, None, None, None,
             )
             .await?
             .expect("Failed to create patchset");
@@ -2553,6 +2564,7 @@ mod tests {
             None,
             provider,
             Arc::new(Semaphore::new(56)),
+            None,
             None,
         )
         .await
@@ -2783,7 +2795,7 @@ fi
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None, None,
+                None, false, None, None, None, None,
             )
             .await?
             .expect("Failed to create patchset");
@@ -2804,6 +2816,7 @@ fi
             None,
             None,
             diff_ignored,
+            None,
             None,
             None,
         )
@@ -2848,6 +2861,7 @@ fi
             diff_dir,
             None,
             None,
+            None,
         )
         .await?;
 
@@ -2883,6 +2897,7 @@ fi
             None,
             None,
             diff_mixed,
+            None,
             None,
             None,
         )
@@ -2993,7 +3008,7 @@ echo '{"patchset_id": 1, "patches": [{"index": 1, "status": "applied"}]}'
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None, None,
+                None, false, None, None, None, None,
             )
             .await?
             .unwrap();
@@ -3017,6 +3032,7 @@ echo '{"patchset_id": 1, "patches": [{"index": 1, "status": "applied"}]}'
             None,
             provider,
             Arc::new(Semaphore::new(56)),
+            None,
             None,
         )
         .await
@@ -3120,7 +3136,7 @@ echo '{"patchset_id": 1, "patches": [{"index": 1, "status": "applied"}]}'
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None, None,
+                None, false, None, None, None, None,
             )
             .await?
             .unwrap();
@@ -3362,7 +3378,7 @@ inline review content 3\n\n-- \nSashiko AI review · https://sashiko.dev/#/patch
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None, None,
+                None, false, None, None, None, None,
             )
             .await?
             .unwrap();

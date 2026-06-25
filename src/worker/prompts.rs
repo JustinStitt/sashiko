@@ -141,6 +141,7 @@ pub struct WorkerConfig {
     pub custom_prompt: Option<String>,
     pub series_range: Option<String>,
     pub stages: Option<Vec<u8>>,
+    pub skip_stages: Option<Vec<u8>>,
     pub output_style: crate::OutputStyle,
 }
 
@@ -515,6 +516,7 @@ pub struct Worker {
     series_range: Option<String>,
     context_tag: Option<String>,
     stages: Option<Vec<u8>>,
+    skip_stages: Option<Vec<u8>>,
     output_style: crate::OutputStyle,
 }
 
@@ -535,6 +537,7 @@ impl Worker {
             series_range: config.series_range,
             context_tag: None,
             stages: config.stages,
+            skip_stages: config.skip_stages,
             output_style: config.output_style,
         }
     }
@@ -849,6 +852,13 @@ You MUST respond with ONLY a JSON object, no other text. Example:
                 continue;
             }
 
+            if let Some(ref skipped_stages) = self.skip_stages
+                && skipped_stages.contains(&stage)
+            {
+                info!("Skipping stage {} based on explicit skip list", stage);
+                continue;
+            }
+
             let system_prompt = if (3..=6).contains(&stage) {
                 shared_context_no_log.clone()
             } else {
@@ -921,7 +931,17 @@ You MUST respond with ONLY a JSON object, no other text. Example:
         info!("Running Stage 8 (Deduplication)");
         let deduplicated_concerns;
         let deduplicated_dismissed_concerns;
-        {
+        let skip_stage_8 = self
+            .skip_stages
+            .as_ref()
+            .map(|s| s.contains(&8))
+            .unwrap_or(false);
+        if skip_stage_8 {
+            info!("Skipping Stage 8 based on explicit skip list. Doing pass-through.");
+            deduplicated_concerns = serde_json::Value::Array(all_concerns.clone());
+            deduplicated_dismissed_concerns =
+                serde_json::Value::Array(all_dismissed_concerns.clone());
+        } else {
             let stage = 8;
             let (stage_prompt, clean_stage_prompt) = self
                 .prompts
@@ -1126,7 +1146,15 @@ Example Output:
         // Stage 9: Concern/dismissed-concern conflict resolution
         info!("Running Stage 9 (Concern/dismissed-concern conflict resolution)");
         let conflict_resolved_concerns;
-        {
+        let skip_stage_9 = self
+            .skip_stages
+            .as_ref()
+            .map(|s| s.contains(&9))
+            .unwrap_or(false);
+        if skip_stage_9 {
+            info!("Skipping Stage 9 based on explicit skip list. Doing pass-through.");
+            conflict_resolved_concerns = deduplicated_concerns.clone();
+        } else {
             let stage = 9;
             let (stage_prompt, clean_stage_prompt) = self
                 .prompts
@@ -1283,7 +1311,49 @@ Example Output:
         // Stage 10: Verification
         info!("Running Stage 10 (Verification)");
         let findings_json;
-        {
+        let skip_stage_10 = self
+            .skip_stages
+            .as_ref()
+            .map(|s| s.contains(&10))
+            .unwrap_or(false);
+        if skip_stage_10 {
+            info!(
+                "Skipping Stage 10 based on explicit skip list. Synthesizing findings from concerns."
+            );
+            let mut synthesized_findings = Vec::new();
+            if let Some(concerns_array) = conflict_resolved_concerns.as_array() {
+                for concern in concerns_array {
+                    let problem = concern
+                        .get("description")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Unknown problem")
+                        .to_string();
+                    let reasoning = concern
+                        .get("reasoning")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("No reasoning provided")
+                        .to_string();
+                    let preexisting = concern
+                        .get("preexisting")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let locations = concern
+                        .get("locations")
+                        .cloned()
+                        .unwrap_or(serde_json::json!([]));
+
+                    let finding = serde_json::json!({
+                        "problem": problem,
+                        "severity": "medium",
+                        "severity_explanation": reasoning,
+                        "preexisting": preexisting,
+                        "locations": locations,
+                    });
+                    synthesized_findings.push(finding);
+                }
+            }
+            findings_json = serde_json::Value::Array(synthesized_findings);
+        } else {
             let stage = 10;
             let (stage_prompt, clean_stage_prompt) = self
                 .prompts
@@ -1399,7 +1469,16 @@ Example Output:
         // Stage 11
         info!("Running Stage 11");
         let mut review_inline_text = String::new();
-        {
+        let skip_stage_11 = self
+            .skip_stages
+            .as_ref()
+            .map(|s| s.contains(&11))
+            .unwrap_or(false);
+        if skip_stage_11 {
+            info!("Skipping Stage 11 based on explicit skip list. Setting review_inline to empty.");
+            review_inline_text =
+                "Stage 11 skipped. Inline review report not generated.".to_string();
+        } else {
             let stage = 11;
             // Relax the inline-report format checks (keep plain-text + quoting,
             // skip commit/author headers and comments). Useful for local reviews
@@ -2432,6 +2511,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: None,
+            skip_stages: None,
             output_style: crate::OutputStyle::Lkml,
         };
         let mut worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
@@ -2665,6 +2745,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: None,
+            skip_stages: None,
             output_style: crate::OutputStyle::Lkml,
         };
         let worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
@@ -2704,6 +2785,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: None,
+            skip_stages: None,
             output_style: crate::OutputStyle::Lkml,
         };
         let worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
@@ -2797,6 +2879,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: Some(vec![1]),
+            skip_stages: None,
             output_style: crate::OutputStyle::Lkml,
         };
         let mut worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);

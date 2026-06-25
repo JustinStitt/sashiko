@@ -57,6 +57,7 @@ pub struct PatchsetRow {
     pub baseline_logs: Option<String>,
     pub provider: Option<String>,
     pub output_style: Option<String>,
+    pub skip_stages: Option<String>,
     #[serde(skip)]
     pub embargo_until: Option<i64>,
 }
@@ -486,6 +487,9 @@ impl Database {
         let _ = self.try_add_column("patchsets", "provider", "TEXT").await;
         let _ = self
             .try_add_column("patchsets", "embargo_until", "INTEGER")
+            .await;
+        let _ = self
+            .try_add_column("patchsets", "skip_stages", "TEXT")
             .await;
         let _ = self
             .try_create_index(
@@ -1759,9 +1763,16 @@ impl Database {
         skip_filters: Option<&Vec<String>>,
         only_filters: Option<&Vec<String>>,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<&Vec<u8>>,
     ) -> Result<Option<i64>> {
         let skip_filters_json = skip_filters.map(|f| serde_json::to_string(f).unwrap_or_default());
         let only_filters_json = only_filters.map(|f| serde_json::to_string(f).unwrap_or_default());
+        let skip_stages_str = skip_stages.map(|v| {
+            v.iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        });
         // 1. Try to find by cover_letter_message_id first (handles placeholders from API/Fetcher)
         let mut clid_candidates = Vec::new();
         if let Some(clid) = cover_letter_message_id {
@@ -1824,8 +1835,8 @@ impl Database {
                 // We proceed to update this record with the full metadata
                 let style_str = output_style.map(|s| s.to_string());
                 self.conn.execute(
-                    "UPDATE patchsets SET thread_id = ?, author = ?, total_parts = ?, parser_version = ?, to_recipients = ?, cc_recipients = ?, output_style = COALESCE(?, output_style) WHERE id = ?",
-                    libsql::params![thread_id, author, final_total, parser_version, to, cc, style_str, id],
+                    "UPDATE patchsets SET thread_id = ?, author = ?, total_parts = ?, parser_version = ?, to_recipients = ?, cc_recipients = ?, output_style = COALESCE(?, output_style), skip_stages = COALESCE(?, skip_stages) WHERE id = ?",
+                    libsql::params![thread_id, author, final_total, parser_version, to, cc, style_str, skip_stages_str.clone(), id],
                 ).await?;
 
                 if let Some(real_clid) = cover_letter_message_id {
@@ -2111,8 +2122,8 @@ impl Database {
             // Update the target patchset
             let style_str = output_style.map(|s| s.to_string());
             self.conn.execute(
-                "UPDATE patchsets SET author = ?, total_parts = ?, parser_version = ?, to_recipients = ?, cc_recipients = ?, output_style = COALESCE(?, output_style) WHERE id = ?",
-                libsql::params![author, total_parts, parser_version, to, cc, style_str, target_id],
+                "UPDATE patchsets SET author = ?, total_parts = ?, parser_version = ?, to_recipients = ?, cc_recipients = ?, output_style = COALESCE(?, output_style), skip_stages = COALESCE(?, skip_stages) WHERE id = ?",
+                libsql::params![author, total_parts, parser_version, to, cc, style_str, skip_stages_str.clone(), target_id],
             ).await?;
 
             if skip_filters_json.is_some() || only_filters_json.is_some() {
@@ -2187,9 +2198,9 @@ impl Database {
         let style_str = output_style.unwrap_or(crate::OutputStyle::Lkml).to_string();
         let mut rows = self.conn
             .query(
-                "INSERT INTO patchsets (thread_id, cover_letter_message_id, subject, author, date, total_parts, received_parts, status, parser_version, to_recipients, cc_recipients, subject_index, baseline_id, skip_filters, only_filters, output_style) 
-                 VALUES (?, ?, ?, ?, ?, ?, 0, 'Incomplete', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-                libsql::params![thread_id, cover_letter_message_id, subject, author, date, total_parts, parser_version, to, cc, part_index, baseline_id, skip_filters_json.clone(), only_filters_json.clone(), style_str],
+                "INSERT INTO patchsets (thread_id, cover_letter_message_id, subject, author, date, total_parts, received_parts, status, parser_version, to_recipients, cc_recipients, subject_index, baseline_id, skip_filters, only_filters, output_style, skip_stages) 
+                 VALUES (?, ?, ?, ?, ?, ?, 0, 'Incomplete', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                libsql::params![thread_id, cover_letter_message_id, subject, author, date, total_parts, parser_version, to, cc, part_index, baseline_id, skip_filters_json.clone(), only_filters_json.clone(), style_str, skip_stages_str],
             )
             .await?;
 
@@ -2412,7 +2423,7 @@ impl Database {
         let sql = format!(
             "SELECT p.id, p.subject, p.status, p.thread_id, p.author, p.date, p.cover_letter_message_id, p.total_parts, p.received_parts, GROUP_CONCAT(s.name, ','),
              COALESCE(f.low, 0), COALESCE(f.medium, 0), COALESCE(f.high, 0), COALESCE(f.critical, 0), p.baseline_id, p.failed_reason, p.target_review_count, p.skip_filters, p.only_filters,
-             p.embargo_until, p.output_style
+             p.embargo_until, p.output_style, p.skip_stages
              FROM (
                  SELECT id FROM patchsets p
                  {}
@@ -2513,6 +2524,7 @@ impl Database {
                         provider: None,
                         embargo_until: row.get(19).ok(),
                         output_style: row.get(20).ok(),
+                        skip_stages: row.get(21).ok(),
                     });
                 }
                 Ok(None) => break,
@@ -2655,7 +2667,7 @@ impl Database {
                     p.author, p.date, p.cover_letter_message_id, p.thread_id,
                     p.total_parts, p.received_parts, p.failed_reason,
                     p.model_name, p.prompts_git_hash, p.baseline_logs, p.baseline_id, p.provider,
-                    p.embargo_until, p.output_style
+                    p.embargo_until, p.output_style, p.skip_stages
                 FROM patchsets p
                 WHERE p.id = ?",
                 libsql::params![id],
@@ -2682,6 +2694,7 @@ impl Database {
             let provider: Option<String> = row.get(16).ok();
             let embargo_until: Option<i64> = row.get(17).ok();
             let output_style: Option<String> = row.get(18).ok();
+            let skip_stages: Option<String> = row.get(19).ok();
             // Fetch baseline details if needed
             let baseline = if let Some(bid) = baseline_id {
                 let mut browse = self
@@ -2878,7 +2891,8 @@ impl Database {
                 "baseline": baseline,
                 "provider": provider,
                 "embargo_until": embargo_until,
-                "output_style": output_style
+                "output_style": output_style,
+                "skip_stages": skip_stages
             })))
         } else {
             Ok(None)
@@ -2898,7 +2912,7 @@ impl Database {
                     p.author, p.date, p.cover_letter_message_id, p.thread_id,
                     p.total_parts, p.received_parts, p.failed_reason,
                     p.model_name, p.prompts_git_hash, p.baseline_logs, p.baseline_id, p.provider,
-                    p.embargo_until, p.output_style
+                    p.embargo_until, p.output_style, p.skip_stages
                 FROM patchsets p
                 WHERE p.id = ?",
                 libsql::params![id],
@@ -2925,6 +2939,7 @@ impl Database {
             let provider: Option<String> = row.get(16).ok();
             let embargo_until: Option<i64> = row.get(17).ok();
             let output_style: Option<String> = row.get(18).ok();
+            let skip_stages: Option<String> = row.get(19).ok();
             let baseline = if let Some(bid) = baseline_id {
                 let mut browse = self
                     .conn
@@ -3115,7 +3130,8 @@ impl Database {
                 "baseline": baseline,
                 "provider": provider,
                 "embargo_until": embargo_until,
-                "output_style": output_style
+                "output_style": output_style,
+                "skip_stages": skip_stages
             })))
         } else {
             Ok(None)
@@ -3252,7 +3268,7 @@ impl Database {
 
     pub async fn get_pending_patchsets(&self, limit: usize) -> Result<Vec<PatchsetRow>> {
         let mut rows = self.conn.query(
-            "SELECT id, subject, status, thread_id, author, date, cover_letter_message_id, total_parts, received_parts, baseline_id, failed_reason, target_review_count, skip_filters, only_filters, embargo_until, output_style
+            "SELECT id, subject, status, thread_id, author, date, cover_letter_message_id, total_parts, received_parts, baseline_id, failed_reason, target_review_count, skip_filters, only_filters, embargo_until, output_style, skip_stages
              FROM patchsets WHERE status = 'Pending' ORDER BY date ASC LIMIT ?",
             libsql::params![limit as i64],
         ).await?;
@@ -3285,6 +3301,7 @@ impl Database {
                 provider: None,
                 embargo_until: row.get(14).ok(),
                 output_style: row.get(15).ok(),
+                skip_stages: row.get(16).ok(),
             });
         }
         Ok(patchsets)
@@ -3296,7 +3313,7 @@ impl Database {
         limit: usize,
     ) -> Result<Vec<PatchsetRow>> {
         let mut rows = self.conn.query(
-            "SELECT p.id, p.subject, p.status, p.thread_id, p.author, p.date, p.cover_letter_message_id, p.total_parts, p.received_parts, p.baseline_id, p.failed_reason, p.target_review_count, p.skip_filters, p.only_filters, p.embargo_until, p.output_style
+            "SELECT p.id, p.subject, p.status, p.thread_id, p.author, p.date, p.cover_letter_message_id, p.total_parts, p.received_parts, p.baseline_id, p.failed_reason, p.target_review_count, p.skip_filters, p.only_filters, p.embargo_until, p.output_style, p.skip_stages
              FROM patchsets p
              WHERE p.status = 'Reviewed' AND p.embargo_until IS NOT NULL AND p.embargo_until <= ? 
              AND NOT EXISTS (
@@ -3338,6 +3355,7 @@ impl Database {
                         provider: None,
                         embargo_until: row.get(14).ok(),
                         output_style: row.get(15).ok(),
+                        skip_stages: row.get(16).ok(),
                     });
                 }
                 Ok(None) => break,
@@ -3564,6 +3582,7 @@ impl Database {
         skip_filters: Option<&Vec<String>>,
         only_filters: Option<&Vec<String>>,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<&Vec<u8>>,
     ) -> Result<i64> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
@@ -3579,6 +3598,12 @@ impl Database {
 
         let skip_filters_json = skip_filters.map(|f| serde_json::to_string(f).unwrap_or_default());
         let only_filters_json = only_filters.map(|f| serde_json::to_string(f).unwrap_or_default());
+        let skip_stages_str = skip_stages.map(|v| {
+            v.iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        });
 
         // 1. Check if it already exists
         for clid in clid_candidates {
@@ -3599,8 +3624,8 @@ impl Database {
                 if status == "Failed" || status == "Fetching" {
                     let style_str = output_style.map(|s| s.to_string());
                     self.conn.execute(
-                        "UPDATE patchsets SET status = 'Fetching', failed_reason = NULL, skip_filters = ?, only_filters = ?, output_style = COALESCE(?, output_style) WHERE id = ?",
-                        libsql::params![skip_filters_json.clone(), only_filters_json.clone(), style_str, id]
+                        "UPDATE patchsets SET status = 'Fetching', failed_reason = NULL, skip_filters = ?, only_filters = ?, output_style = COALESCE(?, output_style), skip_stages = COALESCE(?, skip_stages) WHERE id = ?",
+                        libsql::params![skip_filters_json.clone(), only_filters_json.clone(), style_str, skip_stages_str.clone(), id]
                     ).await?;
                 }
                 return Ok(id);
@@ -3614,9 +3639,9 @@ impl Database {
         let style_str = output_style.map(|s| s.to_string());
         let mut rows = self.conn
             .query(
-                "INSERT INTO patchsets (thread_id, cover_letter_message_id, subject, status, date, skip_filters, only_filters, output_style) 
-                     VALUES (?, ?, ?, 'Fetching', ?, ?, ?, ?) RETURNING id",
-                libsql::params![thread_id, root_msg_id, subject, now, skip_filters_json, only_filters_json, style_str],
+                "INSERT INTO patchsets (thread_id, cover_letter_message_id, subject, status, date, skip_filters, only_filters, output_style, skip_stages) 
+                     VALUES (?, ?, ?, 'Fetching', ?, ?, ?, ?, ?) RETURNING id",
+                libsql::params![thread_id, root_msg_id, subject, now, skip_filters_json, only_filters_json, style_str, skip_stages_str],
             )
             .await?;
 
@@ -3888,6 +3913,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -3929,6 +3955,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -3962,6 +3989,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3990,6 +4018,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -4014,6 +4043,7 @@ mod tests {
                 0,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4056,6 +4086,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4083,6 +4114,7 @@ mod tests {
                 3,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4131,6 +4163,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4161,6 +4194,7 @@ mod tests {
                 2,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4211,6 +4245,7 @@ mod tests {
                     idx as u32,
                     None,
                     true,
+                    None,
                     None,
                     None,
                     None,
@@ -4270,6 +4305,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4325,6 +4361,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4457,6 +4494,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4494,6 +4532,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4553,6 +4592,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4590,6 +4630,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4648,6 +4689,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4685,6 +4727,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4743,6 +4786,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4783,6 +4827,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4841,6 +4886,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4881,6 +4927,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4918,6 +4965,7 @@ mod tests {
                 2,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -4974,6 +5022,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -5019,6 +5068,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5077,6 +5127,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -5127,6 +5178,7 @@ mod tests {
                 2,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5229,6 +5281,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5371,6 +5424,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -5396,6 +5450,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5588,6 +5643,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -5630,6 +5686,7 @@ mod tests {
                 2,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5705,6 +5762,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -5742,6 +5800,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5791,6 +5850,7 @@ mod tests {
                 1,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5890,6 +5950,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -5912,6 +5973,7 @@ mod tests {
                 0,
                 None,
                 true,
+                None,
                 None,
                 None,
                 None,
@@ -5975,7 +6037,7 @@ mod tests {
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg1", "Subject", "Author", 1000, 1, 1, "", "", None, 1, None,
-                true, None, None, None,
+                true, None, None, None, None,
             )
             .await
             .unwrap()

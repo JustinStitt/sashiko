@@ -136,3 +136,82 @@ impl FromStr for OutputStyle {
 }
 
 pub mod logging;
+
+/// Information about a review stage.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StageInfo {
+    pub number: u8,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub is_analysis: bool,
+}
+
+/// Static list of all available stages in Sashiko.
+pub static STAGES: &[StageInfo] = &[
+    StageInfo {
+        number: 1,
+        name: "Analyze commit main goal",
+        description: "Evaluate high-level intent, architectural flaws, UAPI breakages, and conceptual correctness.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 2,
+        name: "High-level implementation verification",
+        description: "Verify if code matches commit claims, check for interface omissions and semantic correctness.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 3,
+        name: "Execution flow verification",
+        description: "Trace control flow, logic errors, incorrect loop conditions, unhandled error paths, and NULL pointer dereferences.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 4,
+        name: "Resource management",
+        description: "Check for memory leaks, Use-After-Free, double frees, uninitialized variables, and lifecycle symmetry.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 5,
+        name: "Locking and synchronization",
+        description: "Audit concurrency, deadlocks, race conditions, sleeping in atomic context, and RCU rules.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 6,
+        name: "Security audit",
+        description: "Scan for buffer overflows, privilege escalations, TOCTOU races, and information leaks.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 7,
+        name: "Hardware engineer's review",
+        description: "Rigorously review register accesses, IRQ handling, DMA, timing/delays, and physical state constraints.",
+        is_analysis: true,
+    },
+    StageInfo {
+        number: 8,
+        name: "Deduplication and Consolidation",
+        description: "Consolidate and deduplicate identical or overlapping concerns from previous stages.",
+        is_analysis: false,
+    },
+    StageInfo {
+        number: 9,
+        name: "Conflict resolution",
+        description: "Reconcile concerns with dismissed concerns, verifying claims against the actual code.",
+        is_analysis: false,
+    },
+    StageInfo {
+        number: 10,
+        name: "Verification and severity estimation",
+        description: "Validate concerns into findings, estimate severity, and filter out historical/resolved issues.",
+        is_analysis: false,
+    },
+    StageInfo {
+        number: 11,
+        name: "Report generation",
+        description: "Format the final findings into a polite, standard, inline-commented LKML email reply or Markdown PR comment.",
+        is_analysis: false,
+    },
+];

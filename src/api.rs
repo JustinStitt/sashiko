@@ -211,6 +211,7 @@ pub enum SubmitRequest {
         skip_subjects: Option<Vec<String>>,
         only_subjects: Option<Vec<String>>,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<Vec<u8>>,
     },
     Remote {
         sha: String,
@@ -218,6 +219,7 @@ pub enum SubmitRequest {
         skip_subjects: Option<Vec<String>>,
         only_subjects: Option<Vec<String>>,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<Vec<u8>>,
     },
     #[serde(rename = "remote-range")]
     RemoteRange {
@@ -226,10 +228,12 @@ pub enum SubmitRequest {
         skip_subjects: Option<Vec<String>>,
         only_subjects: Option<Vec<String>>,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<Vec<u8>>,
     },
     Thread {
         msgid: String,
         output_style: Option<crate::OutputStyle>,
+        skip_stages: Option<Vec<u8>>,
     },
 }
 
@@ -380,6 +384,7 @@ async fn submit_patch(
             skip_subjects,
             only_subjects,
             output_style,
+            skip_stages,
         } => {
             if raw.trim().is_empty() {
                 return Err(StatusCode::BAD_REQUEST);
@@ -399,6 +404,7 @@ async fn submit_patch(
                 skip_subjects,
                 only_subjects,
                 output_style,
+                skip_stages,
             };
 
             if let Err(e) = state.sender.send(event).await {
@@ -417,6 +423,7 @@ async fn submit_patch(
             skip_subjects,
             only_subjects,
             output_style,
+            skip_stages,
         }
         | SubmitRequest::RemoteRange {
             sha,
@@ -424,6 +431,7 @@ async fn submit_patch(
             skip_subjects,
             only_subjects,
             output_style,
+            skip_stages,
         } => {
             let id = sha.clone();
             let repo_display = repo.as_deref().unwrap_or("local");
@@ -441,6 +449,7 @@ async fn submit_patch(
                     skip_subjects.as_ref(),
                     only_subjects.as_ref(),
                     output_style,
+                    skip_stages.as_ref(),
                 )
                 .await
             {
@@ -466,6 +475,7 @@ async fn submit_patch(
         SubmitRequest::Thread {
             msgid,
             output_style,
+            skip_stages,
         } => {
             let id = generate_synthetic_id("thread");
             let clean_msgid = msgid.trim_matches(|c| c == '<' || c == '>').to_string();
@@ -483,6 +493,7 @@ async fn submit_patch(
                     None,
                     None,
                     output_style,
+                    skip_stages.as_ref(),
                 )
                 .await
             {
@@ -495,7 +506,8 @@ async fn submit_patch(
 
             tokio::spawn(async move {
                 if let Err(e) =
-                    fetch_and_inject_thread(&msgid_clone, sender.clone(), output_style).await
+                    fetch_and_inject_thread(&msgid_clone, sender.clone(), output_style, skip_stages)
+                        .await
                 {
                     tracing::error!("Failed to fetch thread {}: {}", msgid_clone, e);
                     let _ = sender
@@ -519,6 +531,7 @@ async fn fetch_and_inject_thread(
     msgid: &str,
     sender: tokio::sync::mpsc::Sender<Event>,
     output_style: Option<crate::OutputStyle>,
+    skip_stages: Option<Vec<u8>>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let url = format!("https://lore.kernel.org/all/{}/t.mbox.gz", msgid);
     let response = reqwest::get(&url).await?;
@@ -551,6 +564,7 @@ async fn fetch_and_inject_thread(
         skip_subjects: None,
         only_subjects: None,
         output_style,
+        skip_stages,
     };
 
     sender.send(event).await?;

@@ -345,6 +345,8 @@ pub struct ReviewSettings {
     pub review_tool_override: Option<std::path::PathBuf>,
     #[serde(skip)]
     pub stages: Option<Vec<u8>>,
+    #[serde(skip)]
+    pub skip_stages: Option<Vec<u8>>,
 }
 
 fn default_max_total_tokens() -> usize {

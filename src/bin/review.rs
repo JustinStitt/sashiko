@@ -81,6 +81,10 @@ struct Args {
     /// Output style: lkml (default) or md.
     #[arg(long, value_enum)]
     output_style: Option<OutputStyle>,
+
+    /// Skip these stages during review.
+    #[arg(long, value_delimiter = ',')]
+    skip_stages: Option<Vec<u8>>,
 }
 
 #[tokio::main]
@@ -392,6 +396,7 @@ async fn main() -> Result<()> {
                                 series_range,
                                 stages: args.stages.clone(),
                                 output_style: style,
+                                skip_stages: args.skip_stages.clone(),
                             },
                         );
 

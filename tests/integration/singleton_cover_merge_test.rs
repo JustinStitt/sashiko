@@ -72,6 +72,7 @@ async fn test_cover_letter_merges_into_singleton() {
             None,
             None,
             None,
+            None,
         )
         .await
         .unwrap()
@@ -123,6 +124,7 @@ async fn test_cover_letter_merges_into_singleton() {
             0,
             None,
             true,
+            None,
             None,
             None,
             None,

@@ -56,6 +56,7 @@ async fn test_merge_quilt_message_ids() {
             None,
             None,
             None,
+            None,
         )
         .await
         .unwrap()
@@ -78,6 +79,7 @@ async fn test_merge_quilt_message_ids() {
             2,
             None,
             true,
+            None,
             None,
             None,
             None,
