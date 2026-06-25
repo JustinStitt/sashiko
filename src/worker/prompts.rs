@@ -133,6 +133,24 @@ fn validate_md_format(content: &str) -> std::result::Result<(), String> {
         return Err("The output is empty.".to_string());
     }
 
+    // Ensure it starts with "Review Findings:"
+    let trimmed = content.trim_start();
+    if !trimmed.starts_with("Review Findings:") {
+        return Err("The output must start with the header 'Review Findings:'.".to_string());
+    }
+
+    // Ensure it contains the severity breakdown right after
+    let has_breakdown = trimmed.lines().take(5).any(|line| {
+        let lower = line.to_lowercase();
+        lower.contains("critical:")
+            && lower.contains("high:")
+            && lower.contains("medium:")
+            && lower.contains("low:")
+    });
+    if !has_breakdown {
+        return Err("The output must include the severity breakdown line (e.g., '🚨 Critical: X · 🔴 High: Y · 🟡 Medium: Z · 🟢 Low: W') right after the 'Review Findings:' header.".to_string());
+    }
+
     // Ensure it doesn't use the old, verbose labels
     if content.contains("**File:**")
         || content.contains("**Function:**")
@@ -376,7 +394,8 @@ You are an automated review bot generating a markdown report to be posted as a p
 Convert the provided JSON findings into a concise, professional markdown report.
 
 Follow these formatting rules:
-- Do NOT use formal greetings (like "Dear ..." or "Hello ...") or signatures. Start directly with the findings.
+- Your report MUST start with exactly the header "Review Findings:" followed by a severity breakdown line: "🚨 Critical: X · 🔴 High: Y · 🟡 Medium: Z · 🟢 Low: W" (where X, Y, Z, W are the counts of findings you are reporting in each severity).
+- Do NOT use formal greetings (like "Dear ..." or "Hello ...") or signatures.
 - Be terse and direct. Avoid conversational filler.
 - Use triple backticks (```c or ```diff) for code blocks and diff blocks to show the problem and suggested fixes.
 - Any suggested fix using a `diff` block MUST include standard unified diff headers containing the filename and line numbers (e.g., `--- a/file.c`, `+++ b/file.c`, and `@@ -line,count +line,count @@`), mimicking a real Git diff or GitHub inline review comment.
@@ -393,7 +412,10 @@ Follow these formatting rules:
   4. Suggested Fix: `**Suggested Fix:** <explanation and diff/code block>`.
 - Do NOT use HTML tags.
 
-Example Finding:
+Example Report:
+Review Findings:
+🚨 Critical: 1 · 🔴 High: 0 · 🟡 Medium: 0 · 🟢 Low: 0
+
 ### 🚨 Critical: Heap Use-After-Free on Empty Included Files
 
 **Location:** `init.c` (`__parse_jobs_ini`)
