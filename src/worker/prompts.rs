@@ -379,6 +379,7 @@ Follow these formatting rules:
 - Do NOT use formal greetings (like "Dear ..." or "Hello ...") or signatures. Start directly with the findings.
 - Be terse and direct. Avoid conversational filler.
 - Use triple backticks (```c or ```diff) for code blocks and diff blocks to show the problem and suggested fixes.
+- Any suggested fix using a `diff` block MUST include standard unified diff headers containing the filename and line numbers (e.g., `--- a/file.c`, `+++ b/file.c`, and `@@ -line,count +line,count @@`), mimicking a real Git diff or GitHub inline review comment.
 - For each finding, use the following clean, compact structure:
   1. Header: Use `### [Severity] Title` (or `### (Pre-existing) [Severity] Title` if the finding is pre-existing).
   2. Location: A single compact line: `**Location:** \`file\` (\`function_or_symbol\`)`. Do NOT use separate lines or separate bold labels for File, Function, and Severity.
@@ -397,6 +398,9 @@ __parse_jobs_ini unconditionally frees the caller's opts array when a nested inc
 **Suggested Fix:**
 Only free opts if the parser is not in a nested state.
 ```diff
+--- a/init.c
++++ b/init.c
+@@ -23,3 +23,5 @@
 -	free(opts);
 +	if (!nested) {
 +		free(opts);
