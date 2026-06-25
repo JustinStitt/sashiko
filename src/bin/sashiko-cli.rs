@@ -2008,6 +2008,16 @@ fn print_severity_count(label: &str, counts: BugCounts, color: Color, mode: Summ
     }
 }
 
+fn severity_emoji(sev: &str) -> &'static str {
+    match sev.to_lowercase().as_str() {
+        "critical" => "🚨",
+        "high" => "🔴",
+        "medium" => "🟡",
+        "low" => "🟢",
+        _ => "⚪",
+    }
+}
+
 /// Print a findings summary line with severity counts if any findings exist.
 /// Returns true if findings were printed.
 fn print_findings_summary(
@@ -2045,13 +2055,13 @@ fn print_findings_summary(
     }
 
     println!("{}", label);
-    print_severity_count("Critical", counts.critical, Color::Red, mode);
+    print_severity_count("🚨 Critical", counts.critical, Color::Red, mode);
     print!(" · ");
-    print_severity_count("High", counts.high, Color::Red, mode);
+    print_severity_count("🔴 High", counts.high, Color::Red, mode);
     print!(" · ");
-    print_severity_count("Medium", counts.medium, Color::Yellow, mode);
+    print_severity_count("🟡 Medium", counts.medium, Color::Yellow, mode);
     print!(" · ");
-    print_severity_count("Low", counts.low, Color::Cyan, mode);
+    print_severity_count("🟢 Low", counts.low, Color::Cyan, mode);
     println!("\n");
 
     for f in &findings_to_process {
@@ -2083,7 +2093,7 @@ fn print_findings_summary(
             "".to_string()
         };
 
-        print_colored(color, &format!("  {}[{}] ", location, sev));
+        print_colored(color, &format!("  {}{} ", location, severity_emoji(sev)));
         println!("{}", desc);
         if !fix.is_empty() {
             println!("    Fix: {}", fix);

@@ -381,14 +381,20 @@ Follow these formatting rules:
 - Use triple backticks (```c or ```diff) for code blocks and diff blocks to show the problem and suggested fixes.
 - Any suggested fix using a `diff` block MUST include standard unified diff headers containing the filename and line numbers (e.g., `--- a/file.c`, `+++ b/file.c`, and `@@ -line,count +line,count @@`), mimicking a real Git diff or GitHub inline review comment.
 - For each finding, use the following clean, compact structure:
-  1. Header: Use `### [Severity] Title` (or `### (Pre-existing) [Severity] Title` if the finding is pre-existing).
+  1. Header: Use `### <Emoji> [Severity]: Title` (or `### <Emoji> (Pre-existing) [Severity]: Title` if the finding is pre-existing).
+     Use these exact emojis for the severity:
+     - Critical: 🚨
+     - High: 🔴
+     - Medium: 🟡
+     - Low: 🟢
+     Do NOT use brackets like `[High]` or `[Critical]` in the header.
   2. Location: A single compact line: `**Location:** \`file\` (\`function_or_symbol\`)`. Do NOT use separate lines or separate bold labels for File, Function, and Severity.
   3. Description: `**Description:** <clear explanation of the bug and its impact>`.
   4. Suggested Fix: `**Suggested Fix:** <explanation and diff/code block>`.
 - Do NOT use HTML tags.
 
 Example Finding:
-### Critical: Heap Use-After-Free on Empty Included Files
+### 🚨 Critical: Heap Use-After-Free on Empty Included Files
 
 **Location:** `init.c` (`__parse_jobs_ini`)
 
