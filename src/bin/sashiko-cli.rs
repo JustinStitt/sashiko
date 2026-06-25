@@ -831,6 +831,7 @@ async fn handle_show(
                 }
             }
 
+            let output_style = details.get("output_style").and_then(|v| v.as_str());
             let patches = details
                 .get("patches")
                 .and_then(|p| p.as_array())
@@ -862,11 +863,18 @@ async fn handle_show(
                     &reviews_filtered,
                     &format,
                     opts.inline,
+                    output_style,
                 );
             }
 
             if opts.issues {
-                return show_issues(&patches, &reviews_filtered, &format, opts.inline);
+                return show_issues(
+                    &patches,
+                    &reviews_filtered,
+                    &format,
+                    opts.inline,
+                    output_style,
+                );
             }
 
             match format {
@@ -955,6 +963,7 @@ async fn handle_show(
                                     findings,
                                     inline,
                                     SummaryMode::Patch,
+                                    output_style,
                                 );
                             }
                         }
@@ -1104,6 +1113,7 @@ fn show_single_patch(
     reviews: &[&Value],
     format: &OutputFormat,
     show_inline: bool,
+    output_style: Option<&str>,
 ) -> Result<()> {
     let patch = patches
         .iter()
@@ -1157,6 +1167,7 @@ fn show_single_patch(
                     findings,
                     inline,
                     SummaryMode::Patch,
+                    output_style,
                 );
             }
         }
@@ -1169,6 +1180,7 @@ fn show_issues(
     reviews: &[&Value],
     format: &OutputFormat,
     show_inline: bool,
+    output_style: Option<&str>,
 ) -> Result<()> {
     let all_reviews: Vec<&Value> = reviews.to_vec();
     let mut issue_patches: Vec<(&Value, &Value)> = Vec::new();
@@ -1218,6 +1230,7 @@ fn show_issues(
                         findings,
                         inline,
                         SummaryMode::Patch,
+                        output_style,
                     );
                 }
             }
@@ -1870,6 +1883,7 @@ fn print_worker_stderr(lines: &[String]) {
 
 fn print_local_review_results(result: &Value, input: &str) {
     let baseline = result["baseline"].as_str().unwrap_or("unknown");
+    let output_style = result.get("output_style").and_then(|v| v.as_str());
     print_colored(Color::Cyan, "Local Review Results\n");
     println!("  Input:    {}", input);
     println!("  Baseline: {}", baseline);
@@ -1925,7 +1939,7 @@ fn print_local_review_results(result: &Value, input: &str) {
         } else {
             SummaryMode::Patch
         };
-        if !print_findings_summary("Review Findings:", findings, inline, mode) {
+        if !print_findings_summary("Review Findings:", findings, inline, mode, output_style) {
             print_colored(Color::Green, "\nNo issues found.\n");
         }
     }
@@ -1935,7 +1949,6 @@ fn print_local_review_results(result: &Value, input: &str) {
     let tokens_out = result["tokens_out"].as_u64().unwrap_or(0);
     let tokens_cached = result["tokens_cached"].as_u64().unwrap_or(0);
     if tokens_in > 0 || tokens_out > 0 {
-        let output_style = result.get("output_style").and_then(|v| v.as_str());
         if output_style == Some("md") {
             println!(
                 "\n> [!NOTE]\n> **Tokens:** {} in / {} out / {} cached",
@@ -2015,6 +2028,7 @@ fn print_findings_summary(
     findings: &[Value],
     inline_review: Option<&str>,
     mode: SummaryMode,
+    output_style: Option<&str>,
 ) -> bool {
     let findings_to_process = if matches!(mode, SummaryMode::Patchset) {
         findings
@@ -2042,6 +2056,16 @@ fn print_findings_summary(
 
     if !has_any_bugs {
         return false;
+    }
+
+    if output_style == Some("md") && inline_review.is_some() {
+        if let Some(inline) = inline_review
+            && !inline.is_empty()
+            && inline != "No issues found."
+        {
+            println!("{}", inline.trim());
+        }
+        return true;
     }
 
     println!("{}", label);
