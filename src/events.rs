@@ -43,6 +43,7 @@ pub enum Event {
         baseline: Option<String>,
         skip_subjects: Option<Vec<String>>,
         only_subjects: Option<Vec<String>>,
+        output_style: Option<crate::OutputStyle>,
     },
     IngestionFailed {
         article_id: String,
@@ -60,4 +61,5 @@ pub struct ParsedArticle {
     pub failed_error: Option<String>,
     pub skip_filters: Option<Vec<String>>,
     pub only_filters: Option<Vec<String>>,
+    pub output_style: Option<crate::OutputStyle>,
 }

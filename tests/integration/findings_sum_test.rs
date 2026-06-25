@@ -99,6 +99,7 @@ async fn test_findings_sum_across_patches() {
             true,
             None,
             None,
+            None,
         )
         .await
         .unwrap()

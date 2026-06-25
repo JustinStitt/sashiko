@@ -326,6 +326,8 @@ pub struct ReviewSettings {
     pub ignore_files: Vec<String>,
     #[serde(default = "default_email_policy_path")]
     pub email_policy_path: String,
+    #[serde(default = "default_output_style")]
+    pub output_style: crate::OutputStyle,
     /// Maximum cumulative non-cached tokens (uncached input + output) across all turns in a
     /// single review. Cached input tokens are excluded because they cost ~10x less and don't
     /// reflect runaway model behaviour. At Sonnet 4.6 pricing ($3/M uncached input, $15/M
@@ -371,6 +373,10 @@ fn default_max_retries() -> u32 {
 
 fn default_email_policy_path() -> String {
     "email_policy.toml".to_string()
+}
+
+fn default_output_style() -> crate::OutputStyle {
+    crate::OutputStyle::Lkml
 }
 
 fn default_log_level() -> String {

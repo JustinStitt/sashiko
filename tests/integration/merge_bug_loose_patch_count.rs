@@ -65,6 +65,7 @@ Diff...";
             true,
             None,
             None,
+            None,
         )
         .await
         .unwrap()
@@ -98,6 +99,7 @@ Diff...";
             meta2.index,
             None,
             true,
+            None,
             None,
             None,
         )

@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::ReviewStatus;
 use crate::ai::quota::QuotaManager;
 use crate::ai::{
     AiErrorClass, AiProvider, AiRequest, RemoteAiErrorPayload, classify_ai_error,
@@ -26,6 +25,7 @@ use crate::git_ops::{GitWorktree, ensure_remote, get_commit_hash};
 use crate::settings::Settings;
 use crate::utils::redact_secret;
 use crate::worker::prompts::ReviewError;
+use crate::{OutputStyle, ReviewStatus};
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -310,6 +310,10 @@ impl Reviewer {
 
     async fn review_patchset_task(ctx: ReviewContext, patchset: PatchsetRow) {
         let patchset_id = patchset.id;
+        let output_style = patchset
+            .output_style
+            .as_ref()
+            .and_then(|s| s.parse::<crate::OutputStyle>().ok());
         info!("Starting review for patchset {}", patchset_id);
 
         if let Err(e) = ctx
@@ -605,6 +609,7 @@ impl Reviewer {
                                     Some(&worktree_path_clone), // Reuse the single worktree!
                                     &job.diff,
                                     embargo_until_clone,
+                                    output_style,
                                 )
                                 .await
                                 {
@@ -652,6 +657,7 @@ impl Reviewer {
                         Some(&worktree.path),
                         &job.diff,
                         patchset.embargo_until,
+                        output_style,
                     )
                     .await
                     {
@@ -1018,6 +1024,7 @@ impl Reviewer {
         worktree_path: Option<&Path>,
         diff: &str,
         embargo_until: Option<i64>,
+        output_style: Option<OutputStyle>,
     ) -> Result<PatchResult> {
         info!(
             "Reviewing patch {}/{} (ID: {})",
@@ -1147,6 +1154,7 @@ impl Reviewer {
                 worktree_path,
                 ctx.provider.clone(),
                 ctx.llm_semaphore.clone(),
+                output_style,
             )
             .await;
 
@@ -1488,6 +1496,7 @@ async fn run_review_tool(
     worktree_path: Option<&Path>,
     provider: Arc<dyn AiProvider>,
     llm_semaphore: Arc<Semaphore>,
+    output_style: Option<OutputStyle>,
 ) -> Result<serde_json::Value> {
     let mut cmd = if let Some(ref override_bin) = settings.review.review_tool_override {
         Command::new(override_bin)
@@ -1524,6 +1533,9 @@ async fn run_review_tool(
             _ => "stdio-gemini",
         },
     ]);
+
+    let style = output_style.unwrap_or(settings.review.output_style);
+    cmd.arg("--output-style").arg(style.to_string());
 
     cmd.env_clear();
 
@@ -2517,7 +2529,7 @@ mod tests {
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None,
+                None, false, None, None, None,
             )
             .await?
             .expect("Failed to create patchset");
@@ -2541,6 +2553,7 @@ mod tests {
             None,
             provider,
             Arc::new(Semaphore::new(56)),
+            None,
         )
         .await
     }
@@ -2770,7 +2783,7 @@ fi
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None,
+                None, false, None, None, None,
             )
             .await?
             .expect("Failed to create patchset");
@@ -2791,6 +2804,7 @@ fi
             None,
             None,
             diff_ignored,
+            None,
             None,
         )
         .await?;
@@ -2833,6 +2847,7 @@ fi
             None,
             diff_dir,
             None,
+            None,
         )
         .await?;
 
@@ -2868,6 +2883,7 @@ fi
             None,
             None,
             diff_mixed,
+            None,
             None,
         )
         .await;
@@ -2977,7 +2993,7 @@ echo '{"patchset_id": 1, "patches": [{"index": 1, "status": "applied"}]}'
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None,
+                None, false, None, None, None,
             )
             .await?
             .unwrap();
@@ -3001,6 +3017,7 @@ echo '{"patchset_id": 1, "patches": [{"index": 1, "status": "applied"}]}'
             None,
             provider,
             Arc::new(Semaphore::new(56)),
+            None,
         )
         .await
         .map(|_| ())
@@ -3103,7 +3120,7 @@ echo '{"patchset_id": 1, "patches": [{"index": 1, "status": "applied"}]}'
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None,
+                None, false, None, None, None,
             )
             .await?
             .unwrap();
@@ -3345,7 +3362,7 @@ inline review content 3\n\n-- \nSashiko AI review · https://sashiko.dev/#/patch
         let ps_id = db
             .create_patchset(
                 thread_id, None, "msg_id_1", "Subject", "Author", 1000, 1, 1, "", "", None, 1,
-                None, false, None, None,
+                None, false, None, None, None,
             )
             .await?
             .unwrap();

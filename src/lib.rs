@@ -103,4 +103,36 @@ impl ReviewStatus {
         }
     }
 }
+
+/// Represents the formatting and validation style for the review report.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, clap::ValueEnum,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum OutputStyle {
+    Lkml,
+    Md,
+}
+
+impl fmt::Display for OutputStyle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OutputStyle::Lkml => write!(f, "lkml"),
+            OutputStyle::Md => write!(f, "md"),
+        }
+    }
+}
+
+impl FromStr for OutputStyle {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "lkml" => Ok(OutputStyle::Lkml),
+            "md" => Ok(OutputStyle::Md),
+            _ => Err(format!("Invalid output style: {}", s)),
+        }
+    }
+}
+
 pub mod logging;

@@ -84,10 +84,7 @@ pub struct ReviewInput {
     pub patches: Vec<PatchInput>,
 }
 
-fn validate_inline_format(
-    content: &str,
-    relaxed: bool,
-) -> std::result::Result<(), String> {
+fn validate_inline_format(content: &str, relaxed: bool) -> std::result::Result<(), String> {
     if content.lines().any(|l| l.trim_start().starts_with("```")) {
         return Err("The output contains Markdown code blocks ('```'). It must be plain text as per `inline-template.md`.".to_string());
     }
@@ -130,6 +127,13 @@ fn validate_inline_format(
     }
     Ok(())
 }
+
+fn validate_md_format(content: &str) -> std::result::Result<(), String> {
+    if content.trim().is_empty() {
+        return Err("The output is empty.".to_string());
+    }
+    Ok(())
+}
 pub struct WorkerConfig {
     pub max_input_tokens: usize,
     pub max_interactions: usize,
@@ -137,6 +141,7 @@ pub struct WorkerConfig {
     pub custom_prompt: Option<String>,
     pub series_range: Option<String>,
     pub stages: Option<Vec<u8>>,
+    pub output_style: crate::OutputStyle,
 }
 
 pub struct WorkerResult {
@@ -238,7 +243,11 @@ impl PromptRegistry {
     }
 
     /// Returns the prompt for a specific stage, including any corresponding guidance files.
-    pub async fn get_stage_prompt(&self, stage: u8) -> Result<(String, String)> {
+    pub async fn get_stage_prompt(
+        &self,
+        stage: u8,
+        output_style: crate::OutputStyle,
+    ) -> Result<(String, String)> {
         let mut clean = String::with_capacity(10_000);
         let mut clean_files = Vec::new();
         let mut content = String::with_capacity(10_000);
@@ -333,7 +342,9 @@ You are the lead reviewer validating consolidated concerns. You will be given a 
 8. Carry forward the `locations` from the validated concern into each finding. If you gather better evidence, replace vague locations with the most precise file/function_or_symbol/line/code_snippet/why_this_location_matters locations you verified."
             }
             11 => {
-                "# Stage 11. LKML-friendly report generation
+                match output_style {
+                    crate::OutputStyle::Lkml => {
+                        "# Stage 11. LKML-friendly report generation
 
 You are an automated review bot generating a report for the Linux Kernel Mailing List (LKML). Convert the provided JSON findings into a polite, standard, inline-commented LKML email reply.
 
@@ -342,6 +353,27 @@ CRITICAL RULE: If a finding is flagged as pre-existing (`\"preexisting\": true`)
 Follow the formatting rules strictly. Do not use markdown headers or ALL CAPS shouting. Ensure the tone is constructive and professional. Do not use backticks to quote any names or expressions.
 
 SPECIFICITY REQUIREMENT: Each inline comment MUST reference the exact function name, file, line number when known, and specific triggering condition. Prefer the finding's `locations` field when present. Do not produce vague summaries like 'potential issue in error handling'. State precisely what goes wrong, where, and under what circumstances. Do not invent line numbers; if the exact line is unavailable, anchor the comment to the nearest verified function or symbol and explain the triggering condition."
+                    }
+                    crate::OutputStyle::Md => {
+                        "# Stage 11. Markdown PR Comment Generation
+
+You are an automated review bot generating a markdown report to be posted as a pull request comment on GitHub.
+Convert the provided JSON findings into a concise, professional markdown report.
+
+Follow these formatting rules:
+- Do NOT use formal greetings (like \"Dear ...\" or \"Hello ...\") or signatures. Start directly with the findings.
+- Be terse and direct. Avoid conversational filler.
+- Use triple backticks (```c or ```diff) for code blocks and diff blocks to show the problem and suggested fixes.
+- You can use standard markdown blockquotes (>) for quoting high-level context if needed, but prioritize code blocks for technical details.
+- For each finding, clearly state:
+  - The file and function/symbol.
+  - A description of the issue.
+  - The severity (Low, Medium, High, Critical).
+  - A suggested fix using a code block.
+- Do NOT use HTML tags.
+- If a finding is pre-existing, clearly note it (e.g., \"(Pre-existing) ...\")."
+                    }
+                }
             }
             _ => "",
         };
@@ -370,10 +402,18 @@ SPECIFICITY REQUIREMENT: Each inline comment MUST reference the exact function n
                 self.append_file(&mut content, &mut clean_files, "severity.md")
                     .await?;
             }
-            11 => {
-                self.append_file(&mut content, &mut clean_files, "inline-template.md")
-                    .await?;
-            }
+            11 => match output_style {
+                crate::OutputStyle::Lkml => {
+                    self.append_file(&mut content, &mut clean_files, "inline-template.md")
+                        .await?;
+                }
+                crate::OutputStyle::Md => {
+                    if self.base_dir.join("markdown-template.md").exists() {
+                        self.append_file(&mut content, &mut clean_files, "markdown-template.md")
+                            .await?;
+                    }
+                }
+            },
             _ => {}
         }
         if !clean_files.is_empty() {
@@ -475,6 +515,7 @@ pub struct Worker {
     series_range: Option<String>,
     context_tag: Option<String>,
     stages: Option<Vec<u8>>,
+    output_style: crate::OutputStyle,
 }
 
 impl Worker {
@@ -494,6 +535,7 @@ impl Worker {
             series_range: config.series_range,
             context_tag: None,
             stages: config.stages,
+            output_style: config.output_style,
         }
     }
 
@@ -881,7 +923,10 @@ You MUST respond with ONLY a JSON object, no other text. Example:
         let deduplicated_dismissed_concerns;
         {
             let stage = 8;
-            let (stage_prompt, clean_stage_prompt) = self.prompts.get_stage_prompt(stage).await?;
+            let (stage_prompt, clean_stage_prompt) = self
+                .prompts
+                .get_stage_prompt(stage, self.output_style)
+                .await?;
             let system_prompt = shared_context.clone();
             let clean_system_prompt = clean_shared_context.clone();
 
@@ -1083,7 +1128,10 @@ Example Output:
         let conflict_resolved_concerns;
         {
             let stage = 9;
-            let (stage_prompt, clean_stage_prompt) = self.prompts.get_stage_prompt(stage).await?;
+            let (stage_prompt, clean_stage_prompt) = self
+                .prompts
+                .get_stage_prompt(stage, self.output_style)
+                .await?;
             let system_prompt = shared_context.clone();
             let clean_system_prompt = clean_shared_context.clone();
 
@@ -1237,7 +1285,10 @@ Example Output:
         let findings_json;
         {
             let stage = 10;
-            let (stage_prompt, clean_stage_prompt) = self.prompts.get_stage_prompt(stage).await?;
+            let (stage_prompt, clean_stage_prompt) = self
+                .prompts
+                .get_stage_prompt(stage, self.output_style)
+                .await?;
             let system_prompt = shared_context.clone();
             let clean_system_prompt = clean_shared_context.clone();
 
@@ -1354,9 +1405,11 @@ Example Output:
             // skip commit/author headers and comments). Useful for local reviews
             // where the LKML email-style structure is not wanted. Set by
             // `sashiko-cli local --relaxed-inline-format`.
-            let relaxed_inline_format =
-                std::env::var("SASHIKO_RELAXED_INLINE_FORMAT").is_ok();
-            let (stage_prompt, clean_stage_prompt) = self.prompts.get_stage_prompt(stage).await?;
+            let relaxed_inline_format = std::env::var("SASHIKO_RELAXED_INLINE_FORMAT").is_ok();
+            let (stage_prompt, clean_stage_prompt) = self
+                .prompts
+                .get_stage_prompt(stage, self.output_style)
+                .await?;
             let system_prompt = shared_context.clone();
             let clean_system_prompt = clean_shared_context.clone();
             let findings_str = serde_json::to_string_pretty(&findings_json).unwrap_or_default();
@@ -1395,7 +1448,13 @@ Example Output:
                             review_inline_text = result_text;
                             break;
                         } else {
-                            match validate_inline_format(&result_text, relaxed_inline_format) {
+                            let validation_result = match self.output_style {
+                                crate::OutputStyle::Lkml => {
+                                    validate_inline_format(&result_text, relaxed_inline_format)
+                                }
+                                crate::OutputStyle::Md => validate_md_format(&result_text),
+                            };
+                            match validation_result {
                                 Ok(_) => {
                                     review_inline_text = result_text;
                                     break;
@@ -1805,7 +1864,10 @@ Example Output:
         clean_system_prompt: String,
     ) -> Result<StageExecutionResult> {
         info!("Running Stage {}", stage);
-        let (stage_prompt, clean_stage_prompt) = self.prompts.get_stage_prompt(stage).await?;
+        let (stage_prompt, clean_stage_prompt) = self
+            .prompts
+            .get_stage_prompt(stage, self.output_style)
+            .await?;
 
         let format_guidance = r#"TodoWrite compatibility: vendored prompts may ask you to add tasks or suspected bugs to TodoWrite. Do not call or mention TodoWrite. Treat those instructions as an internal checklist only. If that checklist identifies a concrete suspected bug, carry it forward as a JSON concern with file, function_or_symbol, line when known, triggering condition, and evidence. Do not output generic checklist progress as a concern.
 
@@ -2370,6 +2432,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: None,
+            output_style: crate::OutputStyle::Lkml,
         };
         let mut worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
 
@@ -2602,6 +2665,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: None,
+            output_style: crate::OutputStyle::Lkml,
         };
         let worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
 
@@ -2640,6 +2704,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: None,
+            output_style: crate::OutputStyle::Lkml,
         };
         let worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
 
@@ -2732,6 +2797,7 @@ mod tests {
             series_range: None,
             custom_prompt: None,
             stages: Some(vec![1]),
+            output_style: crate::OutputStyle::Lkml,
         };
         let mut worker = Worker::new(provider, std::sync::Arc::new(tools), prompts, config);
 

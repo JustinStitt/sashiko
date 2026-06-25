@@ -58,12 +58,19 @@ impl AiProvider for LoggingProvider {
         if let Some(last) = request.messages.last() {
             let role = format!("{:?}", last.role).to_lowercase();
             if let Some(tool_calls) = &last.tool_calls {
-                let names: Vec<&str> = tool_calls.iter().map(|t| t.function_name.as_str()).collect();
+                let names: Vec<&str> = tool_calls
+                    .iter()
+                    .map(|t| t.function_name.as_str())
+                    .collect();
                 info!("{tag}→ Turn {turn} ({n_msgs} msgs): [{role}] tool_calls={names:?}");
             } else {
                 let content = last.content.as_deref().unwrap_or("(no text content)");
                 let preview: String = content.chars().take(300).collect();
-                let ellipsis = if content.chars().count() > 300 { "…" } else { "" };
+                let ellipsis = if content.chars().count() > 300 {
+                    "…"
+                } else {
+                    ""
+                };
                 info!("{tag}→ Turn {turn} ({n_msgs} msgs): [{role}] {preview}{ellipsis}");
             }
         }
@@ -73,14 +80,22 @@ impl AiProvider for LoggingProvider {
         // Log the response: text, any tool calls, and token usage.
         if let Some(content) = &response.content {
             let preview: String = content.chars().take(500).collect();
-            let ellipsis = if content.chars().count() > 500 { "…" } else { "" };
+            let ellipsis = if content.chars().count() > 500 {
+                "…"
+            } else {
+                ""
+            };
             info!("{tag}← Turn {turn} text: {preview}{ellipsis}");
         }
         if let Some(tool_calls) = &response.tool_calls {
             for call in tool_calls {
                 let args = call.arguments.to_string();
                 let preview: String = args.chars().take(200).collect();
-                let ellipsis = if args.chars().count() > 200 { "…" } else { "" };
+                let ellipsis = if args.chars().count() > 200 {
+                    "…"
+                } else {
+                    ""
+                };
                 info!(
                     "{tag}← Turn {turn} tool_call: {}({preview}{ellipsis})",
                     call.function_name

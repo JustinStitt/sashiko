@@ -97,6 +97,10 @@ enum Commands {
         /// Only review patches matching subject pattern (with wildcards, e.g. *PRODKERNEL*)
         #[arg(long, value_name = "PATTERN")]
         only_subject: Option<Vec<String>>,
+
+        /// Output style for the review report (lkml, md)
+        #[arg(long, value_enum)]
+        output_style: Option<sashiko::OutputStyle>,
     },
     /// Show server status and statistics
     Status,
@@ -202,6 +206,10 @@ enum Commands {
         /// quoting checks but skip the commit/author headers and comments checks
         #[arg(long)]
         relaxed_inline_format: bool,
+
+        /// Output style for the review report (lkml, md)
+        #[arg(long, value_enum)]
+        output_style: Option<sashiko::OutputStyle>,
     },
 }
 
@@ -287,6 +295,7 @@ async fn run_command(
             baseline,
             skip_subject,
             only_subject,
+            output_style,
         } => {
             handle_submit(
                 client,
@@ -297,6 +306,7 @@ async fn run_command(
                 baseline,
                 skip_subject,
                 only_subject,
+                output_style,
                 format,
             )
             .await
@@ -339,6 +349,7 @@ async fn run_command(
             interactive,
             verbose,
             relaxed_inline_format,
+            output_style,
         } => {
             handle_local(
                 client,
@@ -352,6 +363,7 @@ async fn run_command(
                 interactive,
                 verbose,
                 relaxed_inline_format,
+                output_style,
                 format,
             )
             .await
@@ -369,6 +381,7 @@ async fn handle_submit(
     baseline: Option<String>,
     skip_subjects: Option<Vec<String>>,
     only_subjects: Option<Vec<String>>,
+    output_style: Option<sashiko::OutputStyle>,
     format: OutputFormat,
 ) -> Result<()> {
     let url = format!("{}/api/submit", base_url);
@@ -431,6 +444,7 @@ async fn handle_submit(
                 base_commit: baseline,
                 skip_subjects: skip_subjects.clone(),
                 only_subjects: only_subjects.clone(),
+                output_style,
             }
         }
         SubmitType::Remote => {
@@ -441,6 +455,7 @@ async fn handle_submit(
                 repo: repo_path,
                 skip_subjects: skip_subjects.clone(),
                 only_subjects: only_subjects.clone(),
+                output_style,
             }
         }
         SubmitType::Range => {
@@ -451,9 +466,13 @@ async fn handle_submit(
                 repo: repo_path,
                 skip_subjects: skip_subjects.clone(),
                 only_subjects: only_subjects.clone(),
+                output_style,
             }
         }
-        SubmitType::Thread => SubmitRequest::Thread { msgid: target },
+        SubmitType::Thread => SubmitRequest::Thread {
+            msgid: target,
+            output_style,
+        },
     };
 
     let resp = client.post(&url).json(&payload).send().await?;
@@ -1442,6 +1461,7 @@ async fn handle_local(
     interactive: bool,
     verbose: bool,
     relaxed_inline_format: bool,
+    output_style: Option<sashiko::OutputStyle>,
     format: OutputFormat,
 ) -> Result<()> {
     // Determine repository path
@@ -1477,12 +1497,14 @@ async fn handle_local(
                     repo: repo_str,
                     skip_subjects: None,
                     only_subjects: None,
+                    output_style,
                 },
                 _ => SubmitRequest::Remote {
                     sha: input.clone(),
                     repo: repo_str,
                     skip_subjects: None,
                     only_subjects: None,
+                    output_style,
                 },
             };
 
@@ -1576,6 +1598,10 @@ async fn handle_local(
         if let Some(prompt) = &dynamic_prompt {
             args.push("--custom-prompt".to_string());
             args.push(prompt.clone());
+        }
+        if let Some(style) = output_style {
+            args.push("--output-style".to_string());
+            args.push(style.to_string());
         }
 
         eprint_phase(2, 4, "Starting review subprocess...");

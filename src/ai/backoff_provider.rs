@@ -192,7 +192,11 @@ mod tests {
         }
     }
 
-    fn mock(behaviour: Behaviour, fail_times: u32, rate_limit_after: Duration) -> Arc<MockProvider> {
+    fn mock(
+        behaviour: Behaviour,
+        fail_times: u32,
+        rate_limit_after: Duration,
+    ) -> Arc<MockProvider> {
         Arc::new(MockProvider {
             calls: AtomicU32::new(0),
             fail_times,
@@ -243,9 +247,7 @@ mod tests {
     #[tokio::test]
     async fn transient_gives_up_after_max_attempts() {
         let m = mock(Behaviour::Transient, u32::MAX, Duration::ZERO);
-        let err = fast(m.clone())
-            .generate_content(dummy_request())
-            .await;
+        let err = fast(m.clone()).generate_content(dummy_request()).await;
         assert!(err.is_err());
         assert_eq!(m.calls.load(Ordering::SeqCst), MAX_ATTEMPTS); // bounded, no infinite retry
     }
@@ -253,9 +255,7 @@ mod tests {
     #[tokio::test]
     async fn fatal_propagates_without_retry() {
         let m = mock(Behaviour::Fatal, u32::MAX, Duration::ZERO);
-        let err = fast(m.clone())
-            .generate_content(dummy_request())
-            .await;
+        let err = fast(m.clone()).generate_content(dummy_request()).await;
         assert!(err.is_err());
         assert_eq!(m.calls.load(Ordering::SeqCst), 1); // no retry on fatal
     }

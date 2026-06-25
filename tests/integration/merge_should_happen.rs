@@ -56,6 +56,7 @@ async fn test_merge_same_email_different_name_format() {
             true,
             None,
             None,
+            None,
         )
         .await
         .unwrap()
@@ -79,6 +80,7 @@ async fn test_merge_same_email_different_name_format() {
             2,
             None,
             true,
+            None,
             None,
             None,
         )

@@ -15,6 +15,7 @@
 use anyhow::Result;
 use clap::Parser;
 use sashiko::{
+    OutputStyle,
     git_ops::GitWorktree,
     settings::Settings,
     worker::{
@@ -76,6 +77,10 @@ struct Args {
     /// Select which stages from 1-7 to run.
     #[arg(long, hide = true, value_delimiter = ',')]
     stages: Option<Vec<u8>>,
+
+    /// Output style: lkml (default) or md.
+    #[arg(long, value_enum)]
+    output_style: Option<OutputStyle>,
 }
 
 #[tokio::main]
@@ -373,6 +378,8 @@ async fn main() -> Result<()> {
                             &baseline_sha,
                         );
 
+                        let style = args.output_style.unwrap_or(settings.review.output_style);
+
                         let mut worker = Worker::new(
                             provider,
                             std::sync::Arc::new(tools),
@@ -384,6 +391,7 @@ async fn main() -> Result<()> {
                                 custom_prompt: args.custom_prompt.clone(),
                                 series_range,
                                 stages: args.stages.clone(),
+                                output_style: style,
                             },
                         );
 

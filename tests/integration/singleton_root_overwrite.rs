@@ -70,6 +70,7 @@ async fn test_singleton_root_overwrite_prevention() {
             true,
             None,
             None,
+            None,
         )
         .await
         .unwrap()
@@ -99,6 +100,7 @@ async fn test_singleton_root_overwrite_prevention() {
             1,
             None,
             true,
+            None,
             None,
             None,
         )
