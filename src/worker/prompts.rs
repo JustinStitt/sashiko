@@ -132,6 +132,20 @@ fn validate_md_format(content: &str) -> std::result::Result<(), String> {
     if content.trim().is_empty() {
         return Err("The output is empty.".to_string());
     }
+
+    // Ensure it doesn't use the old, verbose labels
+    if content.contains("**File:**")
+        || content.contains("**Function:**")
+        || content.contains("**Severity:**")
+    {
+        return Err("Do NOT use separate bold labels like '**File:**', '**Function:**', or '**Severity:**'. Instead, use the compact single-line format: '**Location:** `file` (`function`)' as per instructions.".to_string());
+    }
+
+    // Ensure it uses the new Location label
+    if !content.contains("**Location:**") && content.contains("###") {
+        return Err("Each finding must include a '**Location:** `file` (`function`)' line to specify where the issue is.".to_string());
+    }
+
     Ok(())
 }
 pub struct WorkerConfig {
@@ -356,23 +370,38 @@ Follow the formatting rules strictly. Do not use markdown headers or ALL CAPS sh
 SPECIFICITY REQUIREMENT: Each inline comment MUST reference the exact function name, file, line number when known, and specific triggering condition. Prefer the finding's `locations` field when present. Do not produce vague summaries like 'potential issue in error handling'. State precisely what goes wrong, where, and under what circumstances. Do not invent line numbers; if the exact line is unavailable, anchor the comment to the nearest verified function or symbol and explain the triggering condition."
                     }
                     crate::OutputStyle::Md => {
-                        "# Stage 11. Markdown PR Comment Generation
+                        r##"# Stage 11. Markdown PR Comment Generation
 
 You are an automated review bot generating a markdown report to be posted as a pull request comment on GitHub.
 Convert the provided JSON findings into a concise, professional markdown report.
 
 Follow these formatting rules:
-- Do NOT use formal greetings (like \"Dear ...\" or \"Hello ...\") or signatures. Start directly with the findings.
+- Do NOT use formal greetings (like "Dear ..." or "Hello ...") or signatures. Start directly with the findings.
 - Be terse and direct. Avoid conversational filler.
 - Use triple backticks (```c or ```diff) for code blocks and diff blocks to show the problem and suggested fixes.
-- You can use standard markdown blockquotes (>) for quoting high-level context if needed, but prioritize code blocks for technical details.
-- For each finding, clearly state:
-  - The file and function/symbol.
-  - A description of the issue.
-  - The severity (Low, Medium, High, Critical).
-  - A suggested fix using a code block.
+- For each finding, use the following clean, compact structure:
+  1. Header: Use `### [Severity] Title` (or `### (Pre-existing) [Severity] Title` if the finding is pre-existing).
+  2. Location: A single compact line: `**Location:** \`file\` (\`function_or_symbol\`)`. Do NOT use separate lines or separate bold labels for File, Function, and Severity.
+  3. Description: `**Description:** <clear explanation of the bug and its impact>`.
+  4. Suggested Fix: `**Suggested Fix:** <explanation and diff/code block>`.
 - Do NOT use HTML tags.
-- If a finding is pre-existing, clearly note it (e.g., \"(Pre-existing) ...\")."
+
+Example Finding:
+### Critical: Heap Use-After-Free on Empty Included Files
+
+**Location:** `init.c` (`__parse_jobs_ini`)
+
+**Description:**
+__parse_jobs_ini unconditionally frees the caller's opts array when a nested included job file is empty or contains only comments/blank lines.
+
+**Suggested Fix:**
+Only free opts if the parser is not in a nested state.
+```diff
+-	free(opts);
++	if (!nested) {
++		free(opts);
++	}
+```"##
                     }
                 }
             }

@@ -1935,10 +1935,18 @@ fn print_local_review_results(result: &Value, input: &str) {
     let tokens_out = result["tokens_out"].as_u64().unwrap_or(0);
     let tokens_cached = result["tokens_cached"].as_u64().unwrap_or(0);
     if tokens_in > 0 || tokens_out > 0 {
-        println!(
-            "\nTokens: {} in / {} out / {} cached",
-            tokens_in, tokens_out, tokens_cached
-        );
+        let output_style = result.get("output_style").and_then(|v| v.as_str());
+        if output_style == Some("md") {
+            println!(
+                "\n> [!NOTE]\n> **Tokens:** {} in / {} out / {} cached",
+                tokens_in, tokens_out, tokens_cached
+            );
+        } else {
+            println!(
+                "\nTokens: {} in / {} out / {} cached",
+                tokens_in, tokens_out, tokens_cached
+            );
+        }
     }
 }
 

@@ -437,7 +437,8 @@ async fn main() -> Result<()> {
                                     "history": result.history,
                                     "tokens_in": result.tokens_in,
                                     "tokens_out": result.tokens_out,
-                                    "tokens_cached": result.tokens_cached
+                                    "tokens_cached": result.tokens_cached,
+                                    "output_style": style.to_string()
                                 }));
                                 break;
                             }
@@ -454,7 +455,8 @@ async fn main() -> Result<()> {
                                     "error": e.to_string(),
                                     "tokens_in": 0,
                                     "tokens_out": 0,
-                                    "tokens_cached": 0
+                                    "tokens_cached": 0,
+                                    "output_style": style.to_string()
                                 }));
                                 break;
                             }
